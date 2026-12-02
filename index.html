@@ -76,6 +76,8 @@ button{border-radius:999px;background:var(--ink);color:#f6f1e6;letter-spacing:.0
 .pen i{position:absolute;left:0;right:0;bottom:0;background:var(--tc);clip-path:polygon(50% 0,100% 12%,100% 100%,0 100%,0 12%)}
 select{font:inherit;font-weight:700;border:0;border-radius:999px;padding:9px 12px;background:#d8d0bc;color:var(--ink)}
 #bpmv,#swingv,#ratev{min-width:34px;text-align:center}
+#banks #auto{background:#d8d0bc;color:var(--ink)}
+#grid.melo .pad small{display:block;font-size:12px;opacity:.85;right:auto;left:50%;transform:translateX(-50%);bottom:5px;font-weight:700}
 </style>
 </head>
 <body>
@@ -89,8 +91,8 @@ select{font:inherit;font-weight:700;border:0;border-radius:999px;padding:9px 12p
   <div id="stage"><canvas id="vid"></canvas></div>
   <div id="steps"></div>
   <div id="vPads" class="view">
-    <div class="row"><button id="smp">MUESTRA</button><button id="kit">KIT: BATERÍA</button><span class="sp"></span><button id="mono">MONO</button></div>
-    <div class="row" id="banks"><button id="bA">VIDEO A</button><button id="bB">VIDEO B</button><button id="trm">RECORTE</button></div>
+    <div class="row"><button id="smp">MUESTRA</button><button id="kit">KIT: BATERÍA</button><button id="mel">NOTAS</button><span class="sp"></span><button id="mono">MONO</button></div>
+    <div class="row" id="banks"><button id="bA">VIDEO A</button><button id="bB">VIDEO B</button><button id="trm">RECORTE</button><button id="auto">CORTES</button></div>
     <div id="trimbox" hidden><canvas id="wave"></canvas><div class="row"><span>Largo</span><input id="len" type="range" min=".05" max="4" step=".01" value="1" style="flex:1;width:auto"><b id="lenv">1.00s</b></div></div>
     <div id="fx" class="row"><button data-f="loop">BUCLE</button><button data-f="stut">TARTA</button><button data-f="rev">REVERSA</button><button data-f="up">OCT+</button><button data-f="dn">OCT-</button><button data-f="scr">SCRATCH</button></div>
     <div id="grid"></div>
@@ -115,7 +117,7 @@ select{font:inherit;font-weight:700;border:0;border-radius:999px;padding:9px 12p
 <script>
 const $=s=>document.querySelector(s);
 const KITS=["BATERÍA","BAJO","TECLAS","VIDEO A","VIDEO B"];
-let ac,master,bus,monoBus=[],mono=false,speed=1,noiseBuf,kit=0,bpm=100,rec=false,playing=false,smpMode=false,tr=0,step=0,cur=0,nextT=0,timer=null,pulse=0,stepStart=0,tk=[0,1,2,0],vols=[.9,.9,.9,.9],swing=0,keyOff=0,pickPad=0,tg=[];
+let ac,master,bus,monoBus=[],mono=false,speed=1,noiseBuf,kit=0,bpm=100,rec=false,playing=false,smpMode=false,tr=0,step=0,cur=0,nextT=0,timer=null,pulse=0,stepStart=0,tk=[0,1,2,0],vols=[.9,.9,.9,.9],swing=0,keyOff=0,pickPad=0,tg=[],meloNow=false,melo=[false,false,false,false],rr={};
 const TC=['#d9a521','#c2185b','#2a63c4','#e0531f'];
 const pats=[0,1,2,3].map(()=>Array.from({length:16},()=>[]));
 const samples={};
@@ -145,7 +147,8 @@ function noise(t,dur,ftype,freq,v=1,q=1){
   s.connect(f);f.connect(g);g.connect(bus);s.start(t,Math.random()*.5);s.stop(t+dur+.05)}
 const hz=m=>440*Math.pow(2,(m-69)/12);
 const PENTA=[0,3,5,7,10];
-const note=(i,root)=>root+12*Math.floor(i/5)+PENTA[i%5];
+const MAJ=[0,2,4,5,7,9,11];
+const note=(i,root)=>meloNow?root+MAJ[i%7]+12*Math.floor(i/7):root+12*Math.floor(i/5)+PENTA[i%5];
 const DRUMS=[
  t=>osc('sine',160,45,t,.35,1.2),
  t=>osc('sine',110,35,t,.5,1.3),
@@ -167,20 +170,20 @@ const DRUMS=[
 function synth(i,t){
   if(kit>=3)return playSlice(i,t);
   if(kit===0)return DRUMS[i](t);
-  if(kit===1){const f=hz(note(i,28+keyOff));osc('sawtooth',f,f*.98,t,.5,.8,700);osc('sine',f,f,t,.5,.8)}
+  if(kit===1){const f=hz(note(i,24+keyOff));osc('sawtooth',f,f*.98,t,.5,.8,700);osc('sine',f,f,t,.5,.8)}
   else{const f=hz(note(i,60+keyOff));osc('triangle',f,f,t,.9,.5);osc('sine',f*2,f*2,t,.6,.25)}
 }
 function bindBank(){const bk=kit>=3?banks[kit-3]:{};clipVid=bk.vid||null;clipBuf=bk.buf||null;slices=bk.slices||[]}
 function play(i,t,q){
   init();t=t||ac.currentTime;if(q===undefined)q=tr;
-  const sk=kit;kit=tk[q];bindBank();
+  const sk=kit;kit=tk[q];bindBank();meloNow=melo[q];
   const s=samples[kit+':'+i];
   if(mono){if(monoBus[q])monoBus[q].gain.setTargetAtTime(0,t,.008);const nb=ac.createGain();nb.connect(tg[q]);monoBus[q]=nb;bus=nb}
   else bus=tg[q];
   if(s)bufPlay(s,0,s.duration,t);
   else if(kit<3){const n=fx.stut?4:fx.loop?3:1,gap=fx.stut?stepDur()/2:stepDur();for(let k=0;k<n;k++)synth(i,t+k*gap)}
   else synth(i,t);
-  kit=sk;bindBank();
+  kit=sk;bindBank();meloNow=false;
   if(q===tr){const delay=Math.max(0,(t-ac.currentTime)*1000);setTimeout(()=>{flash(i);pulse=1},delay)}
 }
 
@@ -350,9 +353,10 @@ $('#file').onchange=async e=>{
   const len=v.duration/16;
   Object.assign(bk,{vid:v,buf:null,sliceLen:len,slices:Array.from({length:16},(_,i)=>({st:i*len,len}))});
   try{bk.buf=await ac.decodeAudioData(await f.arrayBuffer())}catch(err){}
+  applySlices(bk,bk.buf?'tiempo':'igual');
   $(n?'#bB':'#bA').textContent=bankLabels[n]+' ✓';
   setKit(3+n);
-  msg(bk.buf?bankLabels[n]+' listo: cada pad toca 1/16 del video ('+len.toFixed(1)+' s).':bankLabels[n]+' cargado, pero no se pudo leer su audio.');
+  msg(bk.buf?bankLabels[n]+' listo: cortes automáticos en los golpes del audio. Tocá CORTES para cambiar el modo.':bankLabels[n]+' cargado, pero no se pudo leer su audio (cortes iguales).');
   e.target.value='';
 };
 const fx={};
@@ -364,15 +368,15 @@ function reversed(buf){
     revCache.set(buf,r)}
   return r;
 }
-function bufPlay(buf,st,len,t){
-  const rate=(fx.up?2:fx.dn?.5:1)*speed,looping=fx.loop||fx.stut;
+function bufPlay(buf,st,len,t,pm=1){
+  const rate=(fx.up?2:fx.dn?.5:1)*speed*pm,looping=fx.loop||fx.stut;
   let off=st;const b=ac.createBufferSource(),g=ac.createGain();
   if(fx.rev){buf=reversed(buf);off=Math.max(0,buf.duration-st-len)}
   b.buffer=buf;
   if(looping){const l=Math.max(.03,len*(fx.stut?.0625:.25));b.loop=true;b.loopStart=off;b.loopEnd=Math.min(buf.duration,off+l)}
-  if(fx.scr)b.playbackRate.setValueCurveAtTime(new Float32Array([1.8,.3,1.6,.2,1.4,.5].map(x=>x*speed)),t,len/speed);
+  if(fx.scr)b.playbackRate.setValueCurveAtTime(new Float32Array([1.8,.3,1.6,.2,1.4,.5].map(x=>x*speed*pm)),t,len/(speed*pm));
   else b.playbackRate.setValueAtTime(rate,t);
-  const dur=fx.scr?len/speed:len/rate;
+  const dur=fx.scr?len/(speed*pm):len/rate;
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+.005);
   g.gain.setValueAtTime(1,t+Math.max(.01,dur-.03));g.gain.linearRampToValueAtTime(0,t+dur);
   b.connect(g);g.connect(bus);
@@ -381,8 +385,10 @@ function bufPlay(buf,st,len,t){
 }
 function playSlice(i,t){
   if(!clipVid||!slices[i])return;
-  const vid=clipVid,{st,len}=slices[i],rate=Math.min(16,Math.max(.0625,(fx.up?2:fx.dn?.5:1)*speed));
-  if(clipBuf)bufPlay(clipBuf,st,len,t);
+  let sl=slices[i],pm=1;
+  if(meloNow){const r=meloPick(i);sl=r.sl;pm=r.pm}
+  const vid=clipVid,{st,len}=sl,rate=Math.min(16,Math.max(.0625,(fx.up?2:fx.dn?.5:1)*speed*pm));
+  if(clipBuf)bufPlay(clipBuf,st,len,t,pm);
   setTimeout(()=>{banks.forEach(b=>{if(b.vid)b.vid.style.visibility='hidden'});vid.style.visibility='visible';
     clearTimeout(vid._t);vid.currentTime=st;vid.playbackRate=rate;vid.play().catch(()=>{});
     vid._t=setTimeout(()=>vid.pause(),len*1000/rate)},Math.max(0,(t-ac.currentTime)*1000));
@@ -441,7 +447,7 @@ $('#len').oninput=e=>{if(!clipVid)return;const q=slices[sel];q.len=Math.min(+e.t
 /* ---------- Pistas, pantallas, pasos y mezclador ---------- */
 function selectTrack(q){
   tr=q;document.querySelectorAll('.tr button').forEach((x,n)=>x.classList.toggle('on',n===q));
-  $('#app').style.setProperty('--tc',TC[q]);$('#stTr').textContent=q+1;
+  $('#app').style.setProperty('--tc',TC[q]);$('#stTr').textContent=q+1;$('#mel').classList.toggle('on',melo[q]);labelPads();
   setKit(tk[q]);drawSteps();
 }
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
@@ -476,7 +482,78 @@ for(let q=0;q<4;q++){
   paintPen(q);
 }
 $('#swing').oninput=e=>{swing=e.target.value/100;$('#swingv').textContent=e.target.value};
-$('#key').onchange=e=>{keyOff=+e.target.value;msg('Tono: '+e.target.selectedOptions[0].textContent+' (afecta bajo y teclas).')};
+$('#key').onchange=e=>{keyOff=+e.target.value;labelPads();msg('Tono: '+e.target.selectedOptions[0].textContent+' (afecta bajo, teclas y NOTAS).')};
+/* ---------- Cortes automáticos y modo notas ---------- */
+function detectSlices(buf,mode){
+  const d=buf.getChannelData(0),sr=buf.sampleRate,hop=512,win=1024,nF=Math.floor((d.length-win)/hop),D=buf.duration;
+  if(nF<8)return null;
+  const e=new Float32Array(nF),flux=new Float32Array(nF);
+  for(let f=0;f<nF;f++){let sum=0;const o=f*hop;for(let k=0;k<win;k+=2){const v=d[o+k];sum+=v*v}e[f]=Math.log(1e-5+Math.sqrt(sum/(win/2)))}
+  let mean=0;for(let f=1;f<nF;f++){flux[f]=Math.max(0,e[f]-e[f-1]);mean+=flux[f]}
+  mean/=nF;let v=0;for(let f=1;f<nF;f++)v+=(flux[f]-mean)**2;
+  const thr=mean+Math.sqrt(v/nF),minGap=Math.round(.08*sr/hop),pk=[];
+  for(let f=2;f<nF-2;f++)if(flux[f]>thr&&flux[f]>=flux[f-1]&&flux[f]>=flux[f+1]){
+    const l=pk[pk.length-1];
+    if(l&&f-l.f<minGap){if(flux[f]>l.s)pk[pk.length-1]={f,s:flux[f]}}else pk.push({f,s:flux[f]});
+  }
+  let pts=pk.sort((a,b)=>b.s-a.s).slice(0,16).map(x=>x.f*hop/sr).sort((a,b)=>a-b);
+  if(!pts.length||pts[0]>.3)pts.unshift(0);
+  pts.length=Math.min(pts.length,16);
+  while(pts.length<16){let bi=0,bg=0;for(let k=0;k<pts.length;k++){const g=(pts[k+1]??D)-pts[k];if(g>bg){bg=g;bi=k}}pts.splice(bi+1,0,pts[bi]+bg/2)}
+  const out=pts.map((st,k)=>{
+    const len=Math.max(.05,Math.min((pts[k+1]??D)-st,4)),n=Math.min(Math.floor(.15*sr),Math.floor(len*sr));
+    let z=0;const o=Math.floor(st*sr);for(let j=1;j<n;j++)if((d[o+j]>=0)!==(d[o+j-1]>=0))z++;
+    return {st,len,z:z/Math.max(1,n)};
+  });
+  if(mode==='tipo')out.sort((a,b)=>a.z-b.z);
+  return out.map(({st,len})=>({st,len}));
+}
+function applySlices(bk,mode){
+  const D=bk.vid.duration;let sl=null;bk.mode=mode;
+  if(mode!=='igual'&&bk.buf)sl=detectSlices(bk.buf,mode);
+  if(!sl){bk.mode='igual';const len=D/16;sl=Array.from({length:16},(_,i)=>({st:i*len,len}))}
+  bk.slices=sl;
+}
+$('#auto').onclick=()=>{
+  if(kit<3||!clipVid){msg('Elegí un banco de video primero (VIDEO A o VIDEO B).');return}
+  const bk=banks[kit-3],M=['igual','tiempo','tipo'];
+  applySlices(bk,M[(M.indexOf(bk.mode)+1)%3]);setKit(kit);
+  msg('Cortes: '+{igual:'16 partes iguales.',tiempo:'según los golpes del audio, en orden.',tipo:'según los golpes, de grave a agudo.'}[bk.mode]);
+};
+function pitchOf(buf,st,len){
+  const d=buf.getChannelData(0),sr=buf.sampleRate,s0=Math.floor((st+.02)*sr),N=2048;
+  if(len<.06||s0+N+sr/70>d.length)return 0;
+  let e0=0;for(let k=0;k<N;k++)e0+=d[s0+k]*d[s0+k];
+  if(e0<1e-4*N)return 0;
+  const minL=Math.floor(sr/1000),maxL=Math.floor(sr/70);let p1=0,p2=0,drop=false;
+  for(let L=minL;L<=maxL;L++){
+    let c=0;for(let k=0;k<N;k++)c+=d[s0+k]*d[s0+k+L];
+    if(c<.3*e0)drop=true;
+    if(drop&&p1>.5*e0&&p1>=p2&&p1>=c)return sr/(L-1);
+    p2=p1;p1=c;
+  }
+  return 0;
+}
+function meloPick(i){
+  const semi=MAJ[i%7]+12*Math.floor(i/7),target=60+keyOff+semi,c=[];
+  slices.forEach((sl,n)=>{
+    if(sl.f0===undefined)sl.f0=clipBuf?pitchOf(clipBuf,sl.st,sl.len):0;
+    if(sl.f0>0){const m=69+12*Math.log2(sl.f0/440);c.push({n,m,d:Math.abs(target-m)})}
+  });
+  if(!c.length)return {sl:slices[0],pm:Math.pow(2,semi/12)};
+  const best=Math.min(...c.map(x=>x.d)),g=c.filter(x=>x.d<=best+.5);
+  rr[i]=((rr[i]||0)+1)%g.length;const w=g[rr[i]];
+  return {sl:slices[w.n],pm:Math.min(4,Math.max(.25,Math.pow(2,(target-w.m)/12)))};
+}
+const NOM=['DO','DO#','RE','RE#','MI','FA','FA#','SOL','SOL#','LA','LA#','SI'];
+function labelPads(){
+  const m=melo[tr];$('#grid').classList.toggle('melo',m);
+  for(let i=0;i<16;i++)$('#p'+i).querySelector('small').textContent=m?NOM[(keyOff+MAJ[i%7])%12]+(i>=14?'″':i>=7?'′':''):i+1;
+}
+$('#mel').onclick=()=>{
+  melo[tr]=!melo[tr];$('#mel').classList.toggle('on',melo[tr]);labelPads();
+  msg(melo[tr]?'NOTAS: cada pad es una nota de la escala (el tono se elige en MEZCLA). Con video, usa los cortes que tienen altura.':'NOTAS apagado.');
+};
 selectTrack(0);syncPick();
 </script>
 </body>
