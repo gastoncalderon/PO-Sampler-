@@ -19,7 +19,9 @@ button.on{background:var(--pink)}
 .row button{padding:9px 9px}
 #bpmv{width:34px;text-align:center}
 input[type=range]{width:90px;touch-action:pan-x}
-#vid{flex:1;min-height:120px;width:100%;border-radius:16px;background:var(--ink);display:block}
+#stage{position:relative;flex:1;min-height:120px;border-radius:16px;overflow:hidden;background:var(--ink)}
+#vid{width:100%;height:100%;display:block}
+.cv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;visibility:hidden}
 #grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;aspect-ratio:1}
 .pad{background:var(--pad);border-radius:14px;position:relative;display:flex;align-items:center;justify-content:center;color:var(--c);transition:transform .06s}
 .pad svg{width:62%;height:62%}
@@ -38,7 +40,10 @@ input[type=range]{width:90px;touch-action:pan-x}
 #wave{width:100%;height:52px;background:var(--pad);border-radius:10px;display:block}
 #fx button{flex:1;padding:8px 2px;font-size:12px;background:#c3cec6;color:var(--ink)}
 #fx button.on{background:var(--yel)}
-#fx #trm.on{background:var(--blue);color:#fff}
+#banks button{flex:1}
+#banks button.on{background:var(--blue)}
+#banks #trm{background:#c3cec6;color:var(--ink)}
+#banks #trm.on{background:var(--blue);color:#fff}
 </style>
 </head>
 <body>
@@ -47,11 +52,11 @@ input[type=range]{width:90px;touch-action:pan-x}
     <button id="rec" aria-label="Grabar patrón">REC</button>
     <button id="play" aria-label="Reproducir">PLAY</button>
     <button id="cam">CAM</button>
-    <button id="imp">VIDEO</button><input id="file" type="file" accept="video/*" hidden>
+    <input id="file" type="file" accept="video/*" hidden>
     <span class="sp"></span>
     <button id="clr">BORRAR</button>
   </div>
-  <canvas id="vid"></canvas>
+  <div id="stage"><canvas id="vid"></canvas></div>
   <div class="row">
     <span>Tempo</span><input id="bpm" type="range" min="60" max="180" value="100"><b id="bpmv">100</b>
     <span class="sp"></span>
@@ -59,16 +64,17 @@ input[type=range]{width:90px;touch-action:pan-x}
     <button id="kit">KIT: BATERÍA</button>
   </div>
   <div id="steps"></div>
+  <div class="row" id="banks"><button id="bA">VIDEO A</button><button id="bB">VIDEO B</button><button id="trm">RECORTE</button></div>
   <div id="trimbox" hidden><canvas id="wave"></canvas><div class="row"><span>Largo</span><input id="len" type="range" min=".05" max="4" step=".01" value="1" style="flex:1;width:auto"><b id="lenv">1.00s</b></div></div>
   <div class="row"><button id="mono">MONO</button><span>Velocidad</span><input id="rate" type="range" min="25" max="200" value="100" style="flex:1;width:auto"><b id="ratev">1.00x</b></div>
-  <div id="fx" class="row"><button id="trm">RECORTE</button><button data-f="loop">BUCLE</button><button data-f="stut">TARTA</button><button data-f="rev">REVERSA</button><button data-f="up">OCT+</button><button data-f="dn">OCT-</button><button data-f="scr">SCRATCH</button></div>
+  <div id="fx" class="row"><button data-f="loop">BUCLE</button><button data-f="stut">TARTA</button><button data-f="rev">REVERSA</button><button data-f="up">OCT+</button><button data-f="dn">OCT-</button><button data-f="scr">SCRATCH</button></div>
   <div id="grid"></div>
   <div class="row tr"><button data-t="0" class="on">1</button><button data-t="1">2</button><button data-t="2">3</button><button data-t="3">4</button></div>
   <div id="msg">Tocá un pad para empezar.</div>
 </div>
 <script>
 const $=s=>document.querySelector(s);
-const KITS=["BATERÍA","BAJO","TECLAS","VIDEO"];
+const KITS=["BATERÍA","BAJO","TECLAS","VIDEO A","VIDEO B"];
 let ac,master,bus,monoBus=null,mono=false,speed=1,noiseBuf,kit=0,bpm=100,rec=false,playing=false,smpMode=false,tr=0,step=0,cur=0,nextT=0,timer=null,pulse=0,stepStart=0;
 const pats=[0,1,2,3].map(()=>Array.from({length:16},()=>[]));
 const samples={};
@@ -117,7 +123,7 @@ const DRUMS=[
  t=>{const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noiseBuf;f.type='bandpass';f.Q.value=6;f.frequency.setValueAtTime(300,t);f.frequency.exponentialRampToValueAtTime(6000,t+.4);env(g,t,.01,.45,.9);s.connect(f);f.connect(g);g.connect(bus);s.start(t);s.stop(t+.5)}
 ];
 function synth(i,t){
-  if(kit===3)return playSlice(i,t);
+  if(kit>=3)return playSlice(i,t);
   if(kit===0)return DRUMS[i](t);
   if(kit===1){const f=hz(note(i,28));osc('sawtooth',f,f*.98,t,.5,.8,700);osc('sine',f,f,t,.5,.8)}
   else{const f=hz(note(i,60));osc('triangle',f,f,t,.9,.5);osc('sine',f*2,f*2,t,.6,.25)}
@@ -158,11 +164,11 @@ for(let i=0;i<16;i++){
   p.addEventListener('pointercancel',()=>padUp(i));
 }
 function flash(i){const p=$('#p'+i);p.classList.add('hit');setTimeout(()=>p.classList.remove('hit'),110)}
-function refreshHas(){for(let i=0;i<16;i++)$('#p'+i).classList.toggle('has',!!samples[kit+':'+i]||(kit===3&&!!clipVid))}
+function refreshHas(){for(let i=0;i<16;i++)$('#p'+i).classList.toggle('has',!!samples[kit+':'+i]||(kit>=3&&!!clipVid))}
 
 function padDown(i){
   init();
-  if(trimOn&&kit===3&&clipVid){sel=i;syncTrim()}
+  if(trimOn&&kit>=3&&clipVid){sel=i;syncTrim()}
   if(smpMode){startSample(i);return}
   play(i);
   if(rec&&playing){
@@ -192,7 +198,7 @@ $('#clr').onclick=()=>{pats[tr]=Array.from({length:16},()=>[]);drawSteps();msg('
 document.querySelectorAll('.tr button').forEach(b=>b.onclick=()=>{
   tr=+b.dataset.t;document.querySelectorAll('.tr button').forEach(x=>x.classList.toggle('on',x===b));drawSteps()});
 $('#bpm').oninput=e=>{bpm=+e.target.value;$('#bpmv').textContent=bpm};
-$('#kit').onclick=()=>{kit=(kit+1)%(clipVid?4:3);$('#kit').textContent='KIT: '+KITS[kit];refreshHas()};
+$('#kit').onclick=()=>{let k=kit;do{k=(k+1)%5}while(k>=3&&!banks[k-3].vid);setKit(k)};
 
 /* ---------- Muestras con el micrófono ---------- */
 let stream,mr,chunks=[];
@@ -234,7 +240,8 @@ function fit(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width
 addEventListener('resize',fit);
 function frame(ms){
   if(!cv.width)fit();
-  const sv=(kit===3&&clipVid)?clipVid:video;
+  if(kit>=3&&clipVid){pulse*=.9;requestAnimationFrame(frame);return}
+  const sv=video;
   if(sv&&sv.videoWidth){
     const vw=sv.videoWidth,vh=sv.videoHeight,k=Math.max(W/vw,H/vh);
     sx.drawImage(sv,(W-vw*k)/2,(H-vh*k)/2,vw*k,vh*k);
@@ -258,21 +265,39 @@ function frame(ms){
 requestAnimationFrame(frame);
 /* ---------- Video importado ---------- */
 let clipVid=null,clipBuf=null,sliceLen=1,clipTimer=null,slices=[],sel=0,trimOn=false;
-$('#imp').onclick=()=>{init();$('#file').click()};
+const banks=[{},{}],bankLabels=['VIDEO A','VIDEO B'];let loadTo=0;
+function showVid(){banks.forEach(b=>{if(b.vid)b.vid.style.visibility='hidden'});if(kit>=3&&clipVid)clipVid.style.visibility='visible'}
+function setKit(k){
+  kit=k;$('#kit').textContent='KIT: '+KITS[k];
+  const bk=k>=3?banks[k-3]:{};
+  clipVid=bk.vid||null;clipBuf=bk.buf||null;slices=bk.slices||[];sliceLen=bk.sliceLen||1;
+  if(k<3&&trimOn){trimOn=false;$('#trm').classList.remove('on');$('#trimbox').hidden=true}
+  if(clipVid)$('#len').max=Math.min(8,clipVid.duration);
+  $('#bA').classList.toggle('on',k===3);$('#bB').classList.toggle('on',k===4);
+  showVid();refreshHas();syncTrim();
+}
+function bankTap(n){
+  init();const bk=banks[n];
+  if(bk.vid&&kit!==3+n){setKit(3+n);msg(bankLabels[n]+' activo. Tocalo otra vez para cambiar su video.');return}
+  loadTo=n;msg(bk.vid?'Elegí otro video para reemplazar '+bankLabels[n]+'.':'Elegí un video para '+bankLabels[n]+'.');
+  $('#file').click();
+}
+$('#bA').onclick=()=>bankTap(0);$('#bB').onclick=()=>bankTap(1);
 $('#file').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
-  msg('Cargando video…');
-  if(clipVid){clipVid.remove();clipVid=null}
-  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';v.src=URL.createObjectURL(f);
-  Object.assign(v.style,{position:'fixed',left:'0',top:'0',width:'2px',height:'2px',opacity:'.01',pointerEvents:'none'});document.body.appendChild(v);
+  const n=loadTo,bk=banks[n];msg('Cargando video…');
+  const v=document.createElement('video');v.className='cv';v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');
+  v.preload='auto';v.src=URL.createObjectURL(f);$('#stage').appendChild(v);
   try{await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=no})}
-  catch(err){msg('No se pudo abrir ese video. Probá con un MP4.');return}
-  clipVid=v;sliceLen=v.duration/16;clipBuf=null;
+  catch(err){v.remove();msg('No se pudo abrir ese video. Probá con un MP4.');e.target.value='';return}
   try{await v.play();v.pause();v.currentTime=0}catch(err){}
-  try{clipBuf=await ac.decodeAudioData(await f.arrayBuffer())}catch(err){}
-  slices=Array.from({length:16},(_,i)=>({st:i*sliceLen,len:sliceLen}));sel=0;$('#len').max=Math.min(8,v.duration);
-  kit=3;$('#kit').textContent='KIT: VIDEO';refreshHas();syncTrim();
-  msg(clipBuf?'Video listo: cada pad toca 1/16 del video ('+sliceLen.toFixed(1)+' s).':'Video cargado, pero no se pudo leer su audio.');
+  if(bk.vid)bk.vid.remove();
+  const len=v.duration/16;
+  Object.assign(bk,{vid:v,buf:null,sliceLen:len,slices:Array.from({length:16},(_,i)=>({st:i*len,len}))});
+  try{bk.buf=await ac.decodeAudioData(await f.arrayBuffer())}catch(err){}
+  $(n?'#bB':'#bA').textContent=bankLabels[n]+' ✓';
+  setKit(3+n);
+  msg(bk.buf?bankLabels[n]+' listo: cada pad toca 1/16 del video ('+len.toFixed(1)+' s).':bankLabels[n]+' cargado, pero no se pudo leer su audio.');
   e.target.value='';
 };
 const fx={};
@@ -323,9 +348,8 @@ $('#rate').oninput=e=>{speed=e.target.value/100;$('#ratev').textContent=speed.to
 
 /* ---------- Recorte de cada pad ---------- */
 $('#trm').onclick=()=>{
-  if(!clipVid){msg('Primero importá un video (botón VIDEO).');return}
+  if(kit<3){const n=banks.findIndex(b=>b.vid);if(n<0){msg('Primero cargá un video (VIDEO A o VIDEO B).');return}setKit(3+n)}
   trimOn=!trimOn;$('#trm').classList.toggle('on',trimOn);$('#trimbox').hidden=!trimOn;
-  if(trimOn&&kit!==3){kit=3;$('#kit').textContent='KIT: VIDEO';refreshHas()}
   syncTrim();
   msg(trimOn?'Tocá un pad, deslizá sobre la onda para mover su inicio y usá Largo para la duración.':'');
 };
